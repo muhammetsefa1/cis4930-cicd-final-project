@@ -1,0 +1,65 @@
+name: Build, deploy, and verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docker-terraform:
+    name: Docker + Terraform integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TF_IN_AUTOMATION: "1"
+      TF_VAR_image_name: cis4930-pipeline:${{ github.sha }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Install Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: 1.14.0
+          terraform_wrapper: false
+      - name: Build application, deploy infrastructure, and verify functionality
+        run: bash scripts/deploy.sh
+      - name: Record verified deployment in job summary
+        if: success()
+        run: |
+          {
+            echo '## Verified Docker and Terraform deployment'
+            echo "- Trigger: $GITHUB_EVENT_NAME"
+            echo "- Commit: $GITHUB_SHA"
+            echo '- Application preparation: Docker image built from application source.'
+            echo '- Infrastructure: Terraform created two containers, one network, one volume, and an image resource.'
+            echo '- HTTP, service communication, counter updates, revision, and persistence tests: PASS.'
+            echo '- Repeat Terraform plan: no changes.'
+            echo '### Running containers before cleanup'
+            echo '```text'
+            cat evidence/docker-ps.txt
+            echo '```'
+            echo '### Verification output'
+            echo '```text'
+            cat evidence/verification.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Destroy temporary runner infrastructure
+        if: always()
+        run: |
+          mkdir -p evidence
+          if [ -d terraform/.terraform ]; then
+            bash scripts/destroy.sh 2>&1 | tee evidence/terraform-destroy.log
+          fi
+      - name: Upload deployment evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: deployment-evidence-${{ github.run_number }}
+          path: evidence/
+          retention-days: 30
+          if-no-files-found: error
