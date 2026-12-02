@@ -23,6 +23,7 @@ bash scripts/deploy.sh
 
 ```bash
 python3 scripts/verify.py
+export TF_VAR_image_name="cis4930-pipeline:$(git rev-parse HEAD)"
 terraform -chdir=terraform plan
 bash scripts/destroy.sh
 ```
